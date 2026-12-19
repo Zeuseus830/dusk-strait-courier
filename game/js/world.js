@@ -1,0 +1,144 @@
+/*
+ * world.js — the sunset archipelago: terrain height, islands, the runway,
+ * courier rings, and the little landmarks that make the place recognisable.
+ * Everything here is deterministic data and pure functions; no drawing.
+ */
+(function (global) {
+  "use strict";
+
+  var WORLD_RADIUS = 3400; // metres from origin to the soft edge of the map
+
+  // Island peaks: x, z in metres (x east, z south), height and spread.
+  var ISLANDS = [
+    { x: 0,     z: 0,     height: 150, spread: 980,  name: "Harbour Isle" },
+    { x: -1500, z: -1250, height: 215, spread: 760,  name: "Twin Peak" },
+    { x: 1450,  z: -1050, height: 180, spread: 700,  name: "Lantern Rock" },
+    { x: -1250, z: 1150,  height: 165, spread: 680,  name: "Palm Cay" },
+    { x: 1350,  z: 1250,  height: 240, spread: 820,  name: "Old Volcano" },
+    { x: 250,   z: -2100, height: 120, spread: 560,  name: "North Shoal" },
+    { x: -300,  z: 2150,  height: 135, spread: 600,  name: "South Shoal" },
+    { x: 2300,  z: 150,   height: 95,  spread: 460,  name: "East Sandbar" },
+    { x: -2350, z: -150,  height: 105, spread: 500,  name: "West Sandbar" }
+  ];
+
+  // The runway sits on a flattened shelf on Harbour Isle, heading north.
+  var RUNWAY = {
+    x: 0, z: 60,            // centre of the strip
+    headingDeg: 0,          // 0 = north (towards -z)
+    length: 620, width: 46,
+    elevation: 26           // metres above the sea
+  };
+
+  // Courier rings, flown in order. Each faces the pilot who approaches
+  // roughly along `headingDeg`, so the hoop reads as a circle on approach.
+  var RINGS = [
+    { x: 0,     y: 235, z: -950,  radius: 46, headingDeg: 0,   label: "Harbour Gate" },
+    { x: -820,  y: 300, z: -1500, radius: 44, headingDeg: 305, label: "Twin Peak Pass" },
+    { x: -1650, y: 265, z: -620,  radius: 44, headingDeg: 235, label: "West Channel" },
+    { x: -1080, y: 215, z: 520,   radius: 42, headingDeg: 150, label: "Palm Cay Bend" },
+    { x: 60,    y: 320, z: 1180,  radius: 46, headingDeg: 95,  label: "South Climb" },
+    { x: 1180,  y: 285, z: 760,   radius: 44, headingDeg: 55,  label: "Volcano Shoulder" },
+    { x: 1420,  y: 240, z: -420,  radius: 44, headingDeg: 345, label: "Lantern Drop" },
+    { x: 620,   y: 210, z: -980,  radius: 48, headingDeg: 300, label: "Home Turn" }
+  ];
+
+  var LIGHTHOUSE = { x: 1180, z: -880 };
+  var VILLAGE = { x: -260, z: 330 };
+
+  // Deterministic pseudo-random from a seed, so trees and houses are the
+  // same on every visit without storing a giant table.
+  function seeded(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function ridgeNoise(x, z) {
+    return (
+      Math.sin(x * 0.0041 + z * 0.0017) * 0.55 +
+      Math.sin(z * 0.0053 - x * 0.0023) * 0.35 +
+      Math.sin((x + z) * 0.0091) * 0.22 +
+      Math.sin(x * 0.021) * Math.cos(z * 0.017) * 0.12
+    );
+  }
+
+  // Terrain height in metres; <= 0 is under the sea.
+  function terrainHeight(x, z) {
+    var h = -26;
+    for (var i = 0; i < ISLANDS.length; i++) {
+      var isle = ISLANDS[i];
+      var dx = x - isle.x, dz = z - isle.z;
+      var d2 = (dx * dx + dz * dz) / (isle.spread * isle.spread);
+      if (d2 < 4) {
+        var bump = isle.height * Math.exp(-d2 * 1.35);
+        bump *= 1 + ridgeNoise(x, z) * 0.28 * Math.min(1, bump / 90);
+        if (bump - 26 > h) h = bump - 26;
+      }
+    }
+    // Flatten a shelf for the runway and village so landing is fair.
+    var rx = Math.abs(x - RUNWAY.x), rz = Math.abs(z - RUNWAY.z);
+    var shelf = smoothstep(430, 180, Math.max(rx * 1.6, rz));
+    if (shelf > 0) h = h * (1 - shelf) + RUNWAY.elevation * shelf;
+    return h;
+  }
+
+  function smoothstep(edge0, edge1, v) {
+    var t = Math.min(1, Math.max(0, (v - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function isOverRunway(x, z, margin) {
+    var m = margin || 0;
+    return Math.abs(x - RUNWAY.x) <= RUNWAY.width / 2 + m &&
+           Math.abs(z - RUNWAY.z) <= RUNWAY.length / 2 + m;
+  }
+
+  // Scattered set dressing, generated once: pines on the slopes, village
+  // houses with lit windows, and fishing boats with sails on the strait.
+  function buildScenery() {
+    var rand = seeded(20261219);
+    var trees = [], houses = [], boats = [], i, x, z, h;
+    for (i = 0; i < 900 && trees.length < 340; i++) {
+      x = (rand() * 2 - 1) * 2900;
+      z = (rand() * 2 - 1) * 2900;
+      h = terrainHeight(x, z);
+      if (h > 14 && h < 150 && !isOverRunway(x, z, 90)) {
+        trees.push({ x: x, z: z, y: h, size: 13 + rand() * 13, tone: rand() });
+      }
+    }
+    for (i = 0; i < 46; i++) {
+      var angle = rand() * Math.PI * 2, dist = 40 + rand() * 260;
+      x = VILLAGE.x + Math.cos(angle) * dist;
+      z = VILLAGE.z + Math.sin(angle) * dist * 0.72;
+      h = terrainHeight(x, z);
+      if (h > 6 && !isOverRunway(x, z, 70)) {
+        houses.push({
+          x: x, z: z, y: h, w: 16 + rand() * 14, d: 14 + rand() * 12,
+          hgt: 10 + rand() * 9, rot: rand() * Math.PI, lit: rand()
+        });
+      }
+    }
+    for (i = 0; i < 26; i++) {
+      x = (rand() * 2 - 1) * 2700;
+      z = (rand() * 2 - 1) * 2700;
+      if (terrainHeight(x, z) < -8) {
+        boats.push({ x: x, z: z, rot: rand() * Math.PI * 2, drift: 0.6 + rand() });
+      }
+    }
+    return { trees: trees, houses: houses, boats: boats };
+  }
+
+  global.DuskWorld = {
+    WORLD_RADIUS: WORLD_RADIUS,
+    ISLANDS: ISLANDS,
+    RUNWAY: RUNWAY,
+    RINGS: RINGS,
+    LIGHTHOUSE: LIGHTHOUSE,
+    VILLAGE: VILLAGE,
+    terrainHeight: terrainHeight,
+    isOverRunway: isOverRunway,
+    buildScenery: buildScenery
+  };
+})(window);

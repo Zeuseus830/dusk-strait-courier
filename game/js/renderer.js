@@ -43,7 +43,7 @@
     var time = 0;
 
     // Precompute the terrain grid once; heights never change.
-    var STEP = 150, EXTENT = 3450;
+    var STEP = 90, EXTENT = 3450;
     var grid = [];
     for (var gz = -EXTENT; gz <= EXTENT; gz += STEP) {
       var row = [];
@@ -160,9 +160,10 @@
       else base = [238, 205, 190];                // rose-lit summit
       // Steep faces read as layered canyon strata, alternating warm bands
       // by height so a cliff face never melts into the meadow above it.
-      if (slope > 0.42 && h > 24) {
-        var band = Math.floor(h / 26) % 2 === 0;
-        base = mixColor(base, band ? [172, 96, 64] : [120, 70, 58], 0.72);
+      if ((slope > 0.3 && h > 20) || h > 130) {
+        var band = Math.floor(h / 34) % 3;
+        var strata = [[186, 102, 62], [146, 76, 56], [214, 138, 84]][band];
+        base = mixColor(base, strata, 0.88);
       }
       var lit = 0.55 + shade * 0.62;
       return [
@@ -283,15 +284,15 @@
     // ribbon through the warm fields that pulls the eye toward the first
     // ring and gives low flying a line to follow.
     function drawRiver() {
+      // The river runs down the canyon floor, under the flight path to
+      // Harbour Gate: a bright blue ribbon between the terracotta walls.
       var path = [];
-      for (var i = 0; i <= 26; i++) {
-        var t = i / 26;
-        var z = 620 - t * 1580;
-        var x = -330 + Math.sin(t * 5.4) * 190 + t * 260;
-        path.push({ x: x, z: z });
+      for (var i = 0; i <= 30; i++) {
+        var z = -230 - i * 32;
+        path.push({ x: world.canyonCentreX(z), z: z });
       }
       for (var pass = 0; pass < 2; pass++) {
-        var halfWidth = pass === 0 ? 30 : 19;
+        var halfWidth = pass === 0 ? 34 : 22;
         for (var j = 0; j < path.length - 1; j++) {
           var a = path[j], b = path[j + 1];
           var dx = b.x - a.x, dz = b.z - a.z;
@@ -300,12 +301,12 @@
           function bank(p, sign) {
             return {
               x: p.x + nx * sign,
-              y: Math.max(1.2, world.terrainHeight(p.x, p.z)) + 1.1,
+              y: Math.max(2, world.terrainHeight(p.x, p.z)) + 1.4,
               z: p.z + nz * sign
             };
           }
           polygon([bank(a, 1), bank(b, 1), bank(b, -1), bank(a, -1)],
-            pass === 0 ? "rgba(246,196,128,0.85)" : "rgba(52,178,214,0.92)");
+            pass === 0 ? "rgba(240,205,150,0.9)" : "rgba(38,176,224,0.95)");
         }
       }
     }

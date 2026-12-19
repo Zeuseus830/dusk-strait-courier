@@ -49,8 +49,9 @@
     plane.propAngle = 0.7;
     if (name === "cover") {
       state.camera = "chase";
-      plane.x = 96; plane.y = 252; plane.z = -505;
-      plane.headingDeg = 351; plane.pitchDeg = 2; plane.rollDeg = -14;
+      // Inside Harbour Canyon, walls either side, ring dead ahead.
+      plane.x = world.canyonCentreX(-560); plane.y = 238; plane.z = -560;
+      plane.headingDeg = 354; plane.pitchDeg = 1; plane.rollDeg = -9;
       plane.speed = 55; plane.throttle = 0.78; plane.fuel = 86;
       run.ringIndex = 0; run.elapsed = 38; run.score = 0;
     } else if (name === "cockpit") {

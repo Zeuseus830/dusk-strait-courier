@@ -1,6 +1,7 @@
 /*
- * hud.js — everything drawn over the 3D view: heading tape, airspeed and
- * altitude tapes, the mission card, a round minimap, the target marker,
+ * hud.js — everything drawn over the 3D view: heading tape, big-number
+ * speed and altitude cards, an attitude ball, the mission card, a round
+ * minimap, the target marker,
  * warnings, and the title / help / end-of-run cards.
  */
 (function (global) {
@@ -34,8 +35,9 @@
     headingTape(ctx, W, plane.headingDeg);
     if (state.camera !== "cockpit") {
       // In the cockpit the lit gauges carry speed, altitude and fuel.
-      tape(ctx, 26, H * 0.3, H * 0.4, plane.speed * 1.944, 10, "kt", "SPEED");
-      tape(ctx, W - 92, H * 0.3, H * 0.4, Math.max(0, plane.y) * 3.281, 200, "ft", "ALT");
+      speedCard(ctx, H, plane);
+      altitudeCard(ctx, W, H, plane);
+      attitudeBall(ctx, W, H, plane);
       minimap(ctx, W, H, state);
       statusBars(ctx, H, plane);
     }
@@ -84,33 +86,77 @@
     ctx.fillText(text, W / 2, y + 75);
   }
 
-  function tape(ctx, x, y, h, value, step, unit, label) {
-    panel(ctx, x, y, 66, h);
-    ctx.save();
-    roundRect(ctx, x, y, 66, h, 12);
-    ctx.clip();
-    ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
-    ctx.textAlign = "right";
-    var base = Math.round(value / step) * step;
-    for (var i = -5; i <= 5; i++) {
-      var v = base + i * step;
-      if (v < 0) continue;
-      var py = y + h / 2 - (v - value) / step * (h / 9);
-      ctx.fillStyle = "rgba(255,233,201,0.85)";
-      ctx.fillText(String(v), x + 52, py + 4);
-      ctx.fillRect(x + 56, py - 1, 7, 2);
-    }
-    ctx.restore();
-    ctx.fillStyle = "#ffd23e";
-    roundRect(ctx, x - 4, y + h / 2 - 16, 74, 32, 8);
-    ctx.fill();
-    ctx.fillStyle = "#241a2e";
-    ctx.font = "bold 17px 'Trebuchet MS', sans-serif";
+  // Big-number instrument cards: one glance tells the pilot speed and
+  // height, no hunting along a scrolling tape.
+  function bigCard(ctx, x, y, label, value, unit, sub) {
+    panel(ctx, x, y, 158, 122);
     ctx.textAlign = "center";
-    ctx.fillText(String(Math.round(value)), x + 33, y + h / 2 + 6);
-    ctx.fillStyle = INK;
-    ctx.font = "bold 11px 'Trebuchet MS', sans-serif";
-    ctx.fillText(label + " " + unit, x + 33, y - 8);
+    ctx.fillStyle = "#3ee6ff";
+    ctx.font = "bold 14px 'Trebuchet MS', sans-serif";
+    ctx.fillText(label, x + 79, y + 26);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 52px 'Trebuchet MS', sans-serif";
+    ctx.fillText(value, x + 79, y + 80);
+    ctx.fillStyle = "rgba(255,233,201,0.85)";
+    ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
+    ctx.fillText(unit, x + 79, y + 100);
+    if (sub) {
+      ctx.fillStyle = "#ffd98a";
+      ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
+      ctx.fillText(sub, x + 79, y + 117);
+    }
+  }
+
+  function speedCard(ctx, H, plane) {
+    var x = 18, y = H * 0.34;
+    bigCard(ctx, x, y, "SPD", String(Math.round(plane.speed * 1.944)), "KTS", null);
+    // Throttle bar under the number.
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    roundRect(ctx, x + 18, y + 102, 122, 7, 4);
+    ctx.fill();
+    ctx.fillStyle = "#ffd23e";
+    roundRect(ctx, x + 18, y + 102, Math.max(8, 122 * plane.throttle), 7, 4);
+    ctx.fill();
+    ctx.fillStyle = "#ffd98a";
+    ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("THR " + Math.round(plane.throttle * 100) + "%", x + 79, y + 119);
+  }
+
+  function altitudeCard(ctx, W, H, plane) {
+    var vsi = Math.round((plane.verticalSpeed || 0) * 196.85);
+    bigCard(ctx, W - 176, H * 0.34, "ALT",
+      String(Math.round(Math.max(0, plane.y) * 3.281)), "FT",
+      "VSI " + (vsi > 0 ? "+" : "") + vsi);
+  }
+
+  // Attitude ball: blue over brown, rolling and pitching with the plane.
+  function attitudeBall(ctx, W, H, plane) {
+    var cx = W - 97, cy = H * 0.34 + 196, r = 58;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.rotate(-plane.rollDeg * Math.PI / 180);
+    var pitchPx = Math.max(-r, Math.min(r, plane.pitchDeg * 2.4));
+    ctx.fillStyle = "#2e7fc2";
+    ctx.fillRect(-r - 4, -r - 4 + pitchPx, (r + 4) * 2, r + 4);
+    ctx.fillStyle = "#8a5a3c";
+    ctx.fillRect(-r - 4, pitchPx, (r + 4) * 2, r + 4);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-r, pitchPx - 1.5, r * 2, 3);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,205,140,0.65)";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    // Fixed aircraft symbol in the middle.
+    ctx.strokeStyle = "#ffd23e";
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, cy); ctx.lineTo(cx - 10, cy);
+    ctx.lineTo(cx, cy + 7); ctx.lineTo(cx + 10, cy);
+    ctx.lineTo(cx + 34, cy);
+    ctx.stroke();
   }
 
   function missionCard(ctx, state) {
@@ -133,7 +179,7 @@
 
   function minimap(ctx, W, H, state) {
     var world = state.world, plane = state.plane, run = state.run;
-    var cx = W - 118, cy = H - 118, r = 92;
+    var cx = W - 84, cy = H - 84, r = 64;
     ctx.fillStyle = "rgba(24,32,72,0.72)";
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "rgba(255,205,140,0.55)";
@@ -229,13 +275,13 @@
   }
 
   function statusBars(ctx, H, plane) {
-    var x = 26, y = H - 108;
-    panel(ctx, x - 8, y - 26, 224, 100);
-    bar(ctx, x, y, "THROTTLE", plane.throttle, "#ffd23e",
+    var x = 26, y = H * 0.34 + 168;
+    panel(ctx, x - 8, y - 24, 158, 96);
+    bar(ctx, x, y, "THR", plane.throttle, "#ffd23e",
       Math.round(plane.throttle * 100) + "%");
-    bar(ctx, x, y + 30, "FUEL", plane.fuel / 100,
+    bar(ctx, x, y + 28, "FUEL", plane.fuel / 100,
       plane.fuel < 18 ? "#ff7a6b" : "#a8ffb0", Math.round(plane.fuel) + "%");
-    bar(ctx, x, y + 60, "AIRFRAME", 1 - plane.damage / 100,
+    bar(ctx, x, y + 56, "HULL", 1 - plane.damage / 100,
       plane.damage > 40 ? "#ff7a6b" : "#9fe8ff",
       Math.round(100 - plane.damage) + "%");
   }
@@ -246,16 +292,16 @@
     ctx.fillStyle = "rgba(255,233,201,0.85)";
     ctx.fillText(label, x, y + 4);
     ctx.fillStyle = "rgba(255,255,255,0.16)";
-    roundRect(ctx, x + 78, y - 7, 84, 13, 6);
+    roundRect(ctx, x + 66, y - 7, 46, 12, 6);
     ctx.fill();
     ctx.fillStyle = color;
     if (frac > 0.01) {
-      roundRect(ctx, x + 78, y - 7, Math.max(10, 84 * Math.min(1, frac)), 13, 6);
+      roundRect(ctx, x + 66, y - 7, Math.max(8, 46 * Math.min(1, frac)), 12, 6);
       ctx.fill();
     }
     ctx.fillStyle = INK;
     ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
-    ctx.fillText(value, x + 168, y + 4);
+    ctx.fillText(value, x + 116, y + 4);
   }
 
   function warnings(ctx, W, H, plane, time) {

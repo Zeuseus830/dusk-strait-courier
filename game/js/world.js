@@ -64,6 +64,29 @@
     );
   }
 
+  // Harbour Canyon: the first mail leg threads a terracotta gorge north
+  // of the runway. The centreline meanders gently; the floor stays low
+  // with the river on it, and the walls climb steeply on both sides so
+  // the flight path to Harbour Gate reads as one clear corridor.
+  function canyonCentreX(z) {
+    return Math.sin((z + 950) * 0.0022) * 55;
+  }
+
+  // Returns the gorge profile height and how strongly it overrides the
+  // island underneath (0 = plain island, 1 = full canyon).
+  function canyonProfile(x, z) {
+    // Corridor runs from just north of the runway shelf to past ring 1.
+    var along = smoothstep(-180, -420, z) * smoothstep(-1420, -1180, z);
+    if (along <= 0) return null;
+    var dx = Math.abs(x - canyonCentreX(z));
+    var floor = 16 + Math.sin(z * 0.01) * 3;
+    var wall = floor + 395 * Math.pow(smoothstep(135, 410, dx), 1.35);
+    // Rocky ribs along the walls so the faces are not smooth ramps.
+    wall += Math.sin(z * 0.021 + dx * 0.008) * 16 * smoothstep(180, 380, dx);
+    var weight = along * (1 - smoothstep(470, 820, dx));
+    return weight > 0.01 ? { height: wall, weight: weight } : null;
+  }
+
   // Terrain height in metres; <= 0 is under the sea.
   function terrainHeight(x, z) {
     var h = -26;
@@ -81,6 +104,9 @@
     var rx = Math.abs(x - RUNWAY.x), rz = Math.abs(z - RUNWAY.z);
     var shelf = smoothstep(430, 180, Math.max(rx * 1.6, rz));
     if (shelf > 0) h = h * (1 - shelf) + RUNWAY.elevation * shelf;
+    // Carve Harbour Canyon over the island's north slope.
+    var canyon = canyonProfile(x, z);
+    if (canyon) h = h * (1 - canyon.weight) + canyon.height * canyon.weight;
     return h;
   }
 
@@ -138,6 +164,7 @@
     LIGHTHOUSE: LIGHTHOUSE,
     VILLAGE: VILLAGE,
     terrainHeight: terrainHeight,
+    canyonCentreX: canyonCentreX,
     isOverRunway: isOverRunway,
     buildScenery: buildScenery
   };

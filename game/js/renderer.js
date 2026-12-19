@@ -36,14 +36,24 @@
   }
 
   function createRenderer(canvas, world, scenery) {
-    var ctx = canvas.getContext("2d");
+    // Supersample: draw everything at 1.5x into an offscreen canvas in
+    // logical 1280x720 coordinates, then present() downsamples it onto
+    // the visible canvas. Edges, HUD text and ring hoops come out
+    // anti-aliased instead of stair-stepped.
+    var SS = 1.5;
     var W = canvas.width, H = canvas.height;
+    var renderCanvas = document.createElement("canvas");
+    renderCanvas.width = Math.round(W * SS);
+    renderCanvas.height = Math.round(H * SS);
+    var ctx = renderCanvas.getContext("2d");
+    ctx.setTransform(SS, 0, 0, SS, 0, 0);
+    var visibleCtx = canvas.getContext("2d");
     var focal = H * 1.05;
     var cam = { pos: { x: 0, y: 0, z: 0 }, right: null, up: null, fwd: null };
     var time = 0;
 
     // Precompute the terrain grid once; heights never change.
-    var STEP = 90, EXTENT = 3450;
+    var STEP = 58, EXTENT = 3450;
     var grid = [];
     for (var gz = -EXTENT; gz <= EXTENT; gz += STEP) {
       var row = [];
@@ -53,7 +63,7 @@
       grid.push(row);
     }
     var clouds = [];
-    for (var i = 0; i < 34; i++) {
+    for (var i = 0; i < 46; i++) {
       var a = i * 2.39996; // golden-angle scatter
       clouds.push({
         x: Math.cos(a) * (900 + (i * 173) % 2600),
@@ -61,6 +71,41 @@
         z: Math.sin(a) * (900 + (i * 211) % 2600),
         size: 90 + (i * 53) % 130
       });
+    }
+
+    // Terrain triangles with static colour, precomputed once: heights,
+    // normals and shading never change, only fog and depth do.
+    var terrainTris = null;
+    function buildTerrainTris() {
+      terrainTris = [];
+      var n = grid.length;
+      for (var j = 0; j < n - 1; j++) {
+        for (var i = 0; i < n - 1; i++) {
+          var x = -EXTENT + i * STEP, z = -EXTENT + j * STEP;
+          var h00 = grid[j][i], h10 = grid[j][i + 1];
+          var h01 = grid[j + 1][i], h11 = grid[j + 1][i + 1];
+          if (h00 <= 0 && h10 <= 0 && h01 <= 0 && h11 <= 0) continue;
+          var p00 = { x: x, y: h00, z: z };
+          var p10 = { x: x + STEP, y: h10, z: z };
+          var p01 = { x: x, y: h01, z: z + STEP };
+          var p11 = { x: x + STEP, y: h11, z: z + STEP };
+          addTri(p00, p10, p11);
+          addTri(p00, p11, p01);
+        }
+      }
+      function addTri(a, b, c) {
+        var normal = normalize(cross(sub(b, a), sub(c, a)));
+        if (normal.y < 0) { normal.x *= -1; normal.y *= -1; normal.z *= -1; }
+        var shade = Math.max(0, dot(normal, SUN_DIR));
+        var cx = (a.x + b.x + c.x) / 3, cz = (a.z + b.z + c.z) / 3;
+        terrainTris.push({
+          pts: [a, b, c],
+          centre: { x: cx, y: (a.y + b.y + c.y) / 3, z: cz },
+          color: terrainColor((a.y + b.y + c.y) / 3,
+            (1 - normal.y) * 1.6, shade, cx, cz),
+          depth: 0
+        });
+      }
     }
 
     function placeCamera(plane, mode) {
@@ -118,6 +163,23 @@
 
     // Clip a 3D polygon against the near plane, then fill it.
     function polygon(points, fill, stroke) {
+      // Fast path: everything comfortably in front of the camera.
+      var allFront = true;
+      for (var k = 0; k < points.length; k++) {
+        if (dot(sub(points[k], cam.pos), cam.fwd) < 2) { allFront = false; break; }
+      }
+      if (allFront) {
+        ctx.beginPath();
+        for (var m = 0; m < points.length; m++) {
+          var sp = project(points[m]);
+          if (!sp) return;
+          if (m === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+        }
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
+        return;
+      }
       var clipped = [];
       for (var i = 0; i < points.length; i++) {
         var a = points[i], b = points[(i + 1) % points.length];
@@ -150,45 +212,72 @@
       return mixColor(color, [242, 150, 105], t * 0.78);
     }
 
-    function terrainColor(h, slope, shade) {
-      var base;
-      if (h < 2.2) base = [246, 196, 128];        // bright wet sand
-      else if (h < 46) base = [74, 158, 74];      // bold meadow green
-      else if (h < 95) base = [34, 112, 66];      // deep pine forest
-      else if (h < 150) base = [150, 92, 70];     // terracotta cliff band
-      else if (h < 210) base = [196, 128, 88];    // sun-baked ochre crag
-      else base = [238, 205, 190];                // rose-lit summit
-      // Steep faces read as layered canyon strata, alternating warm bands
-      // by height so a cliff face never melts into the meadow above it.
-      if ((slope > 0.3 && h > 20) || h > 130) {
-        var band = Math.floor(h / 34) % 3;
-        var strata = [[186, 102, 62], [146, 76, 56], [214, 138, 84]][band];
-        base = mixColor(base, strata, 0.88);
+    // Colour ramp by height: interpolated stops instead of hard bands,
+    // so meadow melts into forest, forest into crag, crag into summit.
+    var RAMP = [
+      [-4, [232, 190, 138]], [2, [248, 205, 142]], [10, [196, 196, 116]],
+      [26, [104, 172, 86]], [52, [66, 150, 78]], [86, [40, 118, 70]],
+      [120, [92, 116, 72]], [152, [156, 98, 72]], [196, [198, 130, 88]],
+      [250, [222, 164, 122]], [320, [242, 210, 188]], [420, [252, 232, 214]]
+    ];
+    function rampColor(h) {
+      for (var i = 1; i < RAMP.length; i++) {
+        if (h <= RAMP[i][0]) {
+          var t = (h - RAMP[i - 1][0]) / (RAMP[i][0] - RAMP[i - 1][0]);
+          return mixColor(RAMP[i - 1][1], RAMP[i][1],
+            t * t * (3 - 2 * t));
+        }
       }
-      var lit = 0.55 + shade * 0.62;
+      return RAMP[RAMP.length - 1][1];
+    }
+
+    function terrainColor(h, slope, shade, x, z) {
+      var base = rampColor(h);
+      // Steep faces: layered canyon strata, blended in smoothly by
+      // slope and banded by a soft sine of height (no hard stripes).
+      var steep = Math.min(1, Math.max(0, (slope - 0.22) / 0.5));
+      if (h > 18 && steep > 0) {
+        var bandT = 0.5 + 0.5 * Math.sin(h * 0.16 + Math.sin(x * 0.01 + z * 0.013) * 1.6);
+        var strata = mixColor([148, 78, 56], [218, 142, 86], bandT);
+        base = mixColor(base, strata, steep * 0.9);
+      }
+      // Surface grain: two scales of deterministic noise so grass and
+      // rock never read as one flat fill.
+      var grain = Math.sin(x * 0.11 + z * 0.07) * Math.sin(z * 0.13 - x * 0.05);
+      var grain2 = Math.sin(x * 0.031 - z * 0.043) * Math.sin((x + z) * 0.021);
+      var tint = 1 + grain * 0.045 + grain2 * 0.07;
+      var lit = (0.52 + shade * 0.66) * tint;
       return [
-        Math.min(255, base[0] * lit * 1.12),
+        Math.min(255, base[0] * lit * 1.13),
         Math.min(255, base[1] * lit),
-        Math.min(255, base[2] * lit * 0.94)
+        Math.min(255, base[2] * lit * 0.93)
       ];
     }
 
     function drawSky() {
       var grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, "#241a4d");
-      grad.addColorStop(0.34, "#5b2a63");
-      grad.addColorStop(0.58, "#b34a6b");
-      grad.addColorStop(0.76, "#f07f52");
-      grad.addColorStop(1, "#f7b267");
+      grad.addColorStop(0, "#1b1440");
+      grad.addColorStop(0.2, "#3c2260");
+      grad.addColorStop(0.42, "#6e2f68");
+      grad.addColorStop(0.6, "#a84468");
+      grad.addColorStop(0.74, "#dd6a5c");
+      grad.addColorStop(0.88, "#f59a5e");
+      grad.addColorStop(1, "#ffc078");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H);
 
       // Early stars up high.
-      ctx.fillStyle = "rgba(255,244,214,0.75)";
-      for (var i = 0; i < 70; i++) {
-        var sx = (i * 197.3) % W, sy = (i * 89.7) % (H * 0.34);
-        ctx.globalAlpha = 0.25 + ((i * 37) % 10) / 16;
-        ctx.fillRect(sx, sy, 2, 2);
+      for (var i = 0; i < 190; i++) {
+        var sx = (i * 197.3 + (i % 7) * 31.7) % W;
+        var sy = Math.pow(((i * 89.7) % 100) / 100, 1.6) * H * 0.46;
+        var tw = 0.55 + 0.45 * Math.sin(time * (1 + (i % 5) * 0.4) + i * 1.7);
+        ctx.globalAlpha = Math.max(0, (0.5 - sy / H) * 1.5) * tw *
+          (0.35 + ((i * 37) % 10) / 14);
+        ctx.fillStyle = i % 6 === 0 ? "#cfe4ff" : "#fff4d6";
+        var sr = i % 11 === 0 ? 1.7 : 1.05;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
 
@@ -215,13 +304,14 @@
 
     function drawSea() {
       var cells = [];
-      var SEA_STEP = 420, SEA_EXTENT = 5200;
+      var SEA_STEP = 270, SEA_EXTENT = 5200;
       for (var z = -SEA_EXTENT; z < SEA_EXTENT; z += SEA_STEP) {
         for (var x = -SEA_EXTENT; x < SEA_EXTENT; x += SEA_STEP) {
           var cx = x + SEA_STEP / 2, cz = z + SEA_STEP / 2;
           var d = sub({ x: cx, y: 0, z: cz }, cam.pos);
           var depth = dot(d, cam.fwd);
           if (depth < -200) continue;
+          if (depth > 0 && Math.abs(dot(d, cam.right)) > depth * 1.3 + 420) continue;
           cells.push({ x: x, z: z, depth: depth, dist: Math.hypot(d.x, d.z) });
         }
       }
@@ -230,7 +320,14 @@
         var near = Math.max(0, 1 - cell.dist / 5200);
         // Deep teal strait: the cool water is the contrast foil for the
         // warm cliffs, and the channel between islands guides the eye.
-        var base = mixColor([24, 96, 128], [16, 64, 104], near);
+        // Shallow turquoise near the islands, deep indigo far out, with
+        // a slow wave grain so the surface is never one flat fill.
+        var shallow = Math.max(0, 1 - Math.hypot(cell.x, cell.z) / 3300);
+        var base = mixColor([18, 58, 102], [30, 128, 146], shallow * shallow);
+        var wave = Math.sin(cell.x * 0.018 + time * 0.7) *
+                   Math.sin(cell.z * 0.021 - time * 0.5);
+        base = mixColor(base, [86, 178, 196], 0.1 + wave * 0.07);
+        void near;
         // Sun glitter path toward the NW.
         var toCell = normalize({ x: cell.x - cam.pos.x, y: 0, z: cell.z - cam.pos.z });
         var glitter = Math.max(0, dot(toCell, normalize({ x: SUN_DIR.x, y: 0, z: SUN_DIR.z })));
@@ -246,69 +343,65 @@
     }
 
     function drawTerrain() {
-      var quads = [];
-      var n = grid.length;
-      for (var j = 0; j < n - 1; j++) {
-        for (var i = 0; i < n - 1; i++) {
-          var x = -EXTENT + i * STEP, z = -EXTENT + j * STEP;
-          var h00 = grid[j][i], h10 = grid[j][i + 1];
-          var h01 = grid[j + 1][i], h11 = grid[j + 1][i + 1];
-          if (h00 <= 0 && h10 <= 0 && h01 <= 0 && h11 <= 0) continue;
-          var centre = { x: x + STEP / 2, y: (h00 + h10 + h01 + h11) / 4, z: z + STEP / 2 };
-          var depth = dot(sub(centre, cam.pos), cam.fwd);
-          if (depth < -STEP) continue;
-          quads.push({ x: x, z: z, h00: h00, h10: h10, h01: h01, h11: h11, depth: depth });
-        }
+      if (!terrainTris) buildTerrainTris();
+      var visible = [];
+      for (var i = 0; i < terrainTris.length; i++) {
+        var t = terrainTris[i];
+        var d = sub(t.centre, cam.pos);
+        var depth = dot(d, cam.fwd);
+        if (depth < -STEP) continue;
+        if (depth > 0 &&
+            (Math.abs(dot(d, cam.right)) > depth * 1.25 + 260 ||
+             Math.abs(dot(d, cam.up)) > depth * 0.85 + 260)) continue;
+        t.depth = depth;
+        visible.push(t);
       }
-      quads.sort(function (a, b) { return b.depth - a.depth; });
-      quads.forEach(function (q) {
-        var hAvg = (q.h00 + q.h10 + q.h01 + q.h11) / 4;
-        var slope = Math.max(Math.abs(q.h10 - q.h00), Math.abs(q.h01 - q.h00)) / STEP;
-        var normal = normalize({
-          x: (q.h00 - q.h10) / STEP, y: 1, z: (q.h00 - q.h01) / STEP
-        });
-        var shade = Math.max(0, dot(normal, SUN_DIR));
-        var vary = 0.94 + ((Math.sin(q.x * 12.9898 + q.z * 78.233) * 43758.5453) % 1 + 1) % 1 * 0.12;
-        var tc = terrainColor(hAvg, slope, shade);
-        var color = fogMix([tc[0] * vary, tc[1] * vary, tc[2] * vary], q.depth);
-        polygon([
-          { x: q.x, y: q.h00, z: q.z },
-          { x: q.x + STEP, y: q.h10, z: q.z },
-          { x: q.x + STEP, y: q.h11, z: q.z + STEP },
-          { x: q.x, y: q.h01, z: q.z + STEP }
-        ], css(color));
-      });
+      visible.sort(function (a, b) { return b.depth - a.depth; });
+      for (var k = 0; k < visible.length; k++) {
+        var tri = visible[k];
+        polygon(tri.pts, css(fogMix(tri.color, tri.depth)));
+      }
     }
 
-    // A bright river winds down Harbour Isle to the north shore: a cool
-    // ribbon through the warm fields that pulls the eye toward the first
-    // ring and gives low flying a line to follow.
     function drawRiver() {
       // The river runs down the canyon floor, under the flight path to
       // Harbour Gate: a bright blue ribbon between the terracotta walls.
       var path = [];
-      for (var i = 0; i <= 30; i++) {
-        var z = -230 - i * 32;
+      for (var i = 0; i <= 62; i++) {
+        var z = -215 - i * 16;
         path.push({ x: world.canyonCentreX(z), z: z });
       }
-      for (var pass = 0; pass < 2; pass++) {
-        var halfWidth = pass === 0 ? 34 : 22;
+      // Passes: pale sand banks, sunlit water, then a bright centre
+      // streak that shimmers as it flows.
+      var passes = [
+        { half: 36, color: function () { return "rgba(243,210,152,0.92)"; } },
+        { half: 25, color: function (j) {
+            var t = 0.5 + 0.5 * Math.sin(j * 0.55 - time * 1.6);
+            var c = mixColor([26, 140, 196], [64, 196, 232], t);
+            return css(c, 0.96);
+          } },
+        { half: 9, color: function (j) {
+            var t = 0.5 + 0.5 * Math.sin(j * 0.9 - time * 2.6);
+            return "rgba(190,240,255," + (0.16 + t * 0.3).toFixed(3) + ")";
+          } }
+      ];
+      passes.forEach(function (pass) {
         for (var j = 0; j < path.length - 1; j++) {
           var a = path[j], b = path[j + 1];
           var dx = b.x - a.x, dz = b.z - a.z;
           var len = Math.hypot(dx, dz) || 1;
-          var nx = -dz / len * halfWidth, nz = dx / len * halfWidth;
-          function bank(p, sign) {
+          var nx = -dz / len * pass.half, nz = dx / len * pass.half;
+          var bank = function (p, sign) {
             return {
               x: p.x + nx * sign,
               y: Math.max(2, world.terrainHeight(p.x, p.z)) + 1.4,
               z: p.z + nz * sign
             };
-          }
+          };
           polygon([bank(a, 1), bank(b, 1), bank(b, -1), bank(a, -1)],
-            pass === 0 ? "rgba(240,205,150,0.9)" : "rgba(38,176,224,0.95)");
+            pass.color(j));
         }
-      }
+      });
     }
 
     function drawRunway() {
@@ -509,11 +602,19 @@
       var items = [];
       scenery.trees.forEach(function (t) {
         var depth = dot(sub(t, cam.pos), cam.fwd);
-        if (depth > 0 && depth < 2600) items.push({ kind: "tree", o: t, depth: depth });
+        if (depth > 0 && depth < 2150) items.push({ kind: "tree", o: t, depth: depth });
       });
       scenery.houses.forEach(function (hs) {
         var depth = dot(sub(hs, cam.pos), cam.fwd);
         if (depth > 0 && depth < 3000) items.push({ kind: "house", o: hs, depth: depth });
+      });
+      (scenery.rocks || []).forEach(function (r) {
+        var depth = dot(sub(r, cam.pos), cam.fwd);
+        if (depth > 0 && depth < 1750) items.push({ kind: "rock", o: r, depth: depth });
+      });
+      (scenery.bushes || []).forEach(function (b) {
+        var depth = dot(sub(b, cam.pos), cam.fwd);
+        if (depth > 0 && depth < 1500) items.push({ kind: "bush", o: b, depth: depth });
       });
       scenery.boats.forEach(function (b) {
         var p = { x: b.x, y: 0, z: b.z };
@@ -524,6 +625,8 @@
       items.forEach(function (item) {
         if (item.kind === "tree") drawTree(item.o);
         else if (item.kind === "house") drawHouse(item.o);
+        else if (item.kind === "rock") drawRock(item.o);
+        else if (item.kind === "bush") drawBush(item.o);
         else drawBoat(item.o);
       });
     }
@@ -533,22 +636,88 @@
       if (!s) return;
       var hPx = (tree.size / s.depth) * focal;
       if (hPx < 2) return;
-      var wPx = hPx * 0.42;
-      var green = tree.tone > 0.5 ? "#2e5d43" : "#3c6e4a";
-      ctx.fillStyle = green;
+      var tones = ["#27543c", "#2e5d43", "#3c6e4a", "#4a7d4e", "#5d8a52"];
+      var green = tones[Math.floor(tree.tone * tones.length) % tones.length];
+      var warm = "rgba(255,170,110,0.30)";
+      // Trunk first, so the canopy sits on something.
+      ctx.strokeStyle = "rgba(84,56,40,0.9)";
+      ctx.lineWidth = Math.max(1, hPx * 0.045);
       ctx.beginPath();
-      ctx.moveTo(s.x, s.y - hPx);
-      ctx.lineTo(s.x - wPx, s.y);
-      ctx.lineTo(s.x + wPx, s.y);
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x, s.y - hPx * 0.22);
+      ctx.stroke();
+      if (tree.tone > 0.78) {
+        // Round broadleaf: three overlapping canopy blobs.
+        ctx.fillStyle = green;
+        ellipse(s.x, s.y - hPx * 0.62, hPx * 0.34, hPx * 0.3);
+        ellipse(s.x - hPx * 0.2, s.y - hPx * 0.45, hPx * 0.24, hPx * 0.21);
+        ellipse(s.x + hPx * 0.2, s.y - hPx * 0.45, hPx * 0.24, hPx * 0.21);
+        ctx.fillStyle = warm;
+        ellipse(s.x - hPx * 0.12, s.y - hPx * 0.72, hPx * 0.2, hPx * 0.16);
+        return;
+      }
+      // Pine: three stacked tiers, sunlit on the left flank.
+      for (var tier = 0; tier < 3; tier++) {
+        var baseY = s.y - hPx * (0.12 + tier * 0.27);
+        var apexY = baseY - hPx * 0.42;
+        var halfW = hPx * (0.3 - tier * 0.075);
+        ctx.fillStyle = green;
+        ctx.beginPath();
+        ctx.moveTo(s.x, apexY);
+        ctx.lineTo(s.x - halfW, baseY);
+        ctx.lineTo(s.x + halfW, baseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = warm;
+        ctx.beginPath();
+        ctx.moveTo(s.x, apexY);
+        ctx.lineTo(s.x - halfW, baseY);
+        ctx.lineTo(s.x, baseY);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    function drawRock(rock) {
+      var s = project({ x: rock.x, y: rock.y, z: rock.z });
+      if (!s) return;
+      var wPx = (rock.size / s.depth) * focal;
+      if (wPx < 2) return;
+      var hPx = wPx * rock.squash;
+      var tones = ["#8a6a58", "#9a7a62", "#7a5c4e", "#a8896e"];
+      ctx.fillStyle = tones[Math.floor(rock.tone * tones.length) % tones.length];
+      ctx.beginPath();
+      ctx.moveTo(s.x - wPx * 0.5, s.y);
+      ctx.lineTo(s.x - wPx * 0.34, s.y - hPx * 0.72);
+      ctx.lineTo(s.x - wPx * 0.05, s.y - hPx);
+      ctx.lineTo(s.x + wPx * 0.3, s.y - hPx * 0.8);
+      ctx.lineTo(s.x + wPx * 0.5, s.y - hPx * 0.3);
+      ctx.lineTo(s.x + wPx * 0.42, s.y);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = "rgba(255,170,110,0.35)";
+      ctx.fillStyle = "rgba(255,190,130,0.38)";
       ctx.beginPath();
-      ctx.moveTo(s.x, s.y - hPx);
-      ctx.lineTo(s.x - wPx, s.y);
-      ctx.lineTo(s.x, s.y);
+      ctx.moveTo(s.x - wPx * 0.34, s.y - hPx * 0.72);
+      ctx.lineTo(s.x - wPx * 0.05, s.y - hPx);
+      ctx.lineTo(s.x + wPx * 0.08, s.y - hPx * 0.35);
+      ctx.lineTo(s.x - wPx * 0.12, s.y);
+      ctx.lineTo(s.x - wPx * 0.5, s.y);
       ctx.closePath();
       ctx.fill();
+    }
+
+    function drawBush(bush) {
+      var s = project({ x: bush.x, y: bush.y, z: bush.z });
+      if (!s) return;
+      var wPx = (bush.size / s.depth) * focal;
+      if (wPx < 2) return;
+      var tones = ["#3f7a4c", "#548c50", "#6da05a", "#87a856"];
+      ctx.fillStyle = tones[Math.floor(bush.tone * tones.length) % tones.length];
+      ellipse(s.x, s.y - wPx * 0.22, wPx * 0.5, wPx * 0.3);
+      ellipse(s.x - wPx * 0.28, s.y - wPx * 0.14, wPx * 0.32, wPx * 0.2);
+      ellipse(s.x + wPx * 0.28, s.y - wPx * 0.14, wPx * 0.32, wPx * 0.2);
+      ctx.fillStyle = "rgba(255,190,120,0.28)";
+      ellipse(s.x - wPx * 0.14, s.y - wPx * 0.34, wPx * 0.3, wPx * 0.16);
     }
 
     function drawHouse(house) {
@@ -618,20 +787,27 @@
         if (!s) return;
         var w = (cloud.size / s.depth) * focal;
         if (w < 14 || s.x < -w * 1.6 || s.x > W + w * 1.6 || s.y < -80) return;
-        // A cluster of soft puffs, lit pink on top, violet underneath.
-        for (var i = 0; i < 7; i++) {
-          var off = (i - 3) * w * 0.26;
-          var puffR = w * (0.34 - Math.abs(i - 3) * 0.045) *
-            (0.85 + ((ci * 7 + i * 13) % 10) / 34);
-          ctx.fillStyle = "rgba(146,84,128,0.30)";
-          ellipse(s.x + off, s.y + puffR * 0.34, puffR, puffR * 0.52);
-          ctx.fillStyle = "rgba(255,183,154,0.36)";
-          ellipse(s.x + off, s.y, puffR, puffR * 0.56);
-          ctx.fillStyle = "rgba(255,222,182,0.30)";
-          ellipse(s.x + off - puffR * 0.18, s.y - puffR * 0.2,
-            puffR * 0.66, puffR * 0.36);
+        // A cluster of soft puffs, lit pink on top, violet underneath,
+        // each puff a radial gradient so the edges melt into the sky.
+        for (var i = 0; i < 9; i++) {
+          var off = (i - 4) * w * 0.21;
+          var puffR = w * (0.36 - Math.abs(i - 4) * 0.04) *
+            (0.82 + ((ci * 7 + i * 13) % 10) / 30);
+          puff(s.x + off, s.y + puffR * 0.3, puffR, "146,84,128", 0.26);
+          puff(s.x + off, s.y, puffR, "255,183,154", 0.34);
+          puff(s.x + off - puffR * 0.16, s.y - puffR * 0.22,
+            puffR * 0.68, "255,226,188", 0.34);
         }
       });
+    }
+
+    function puff(x, y, r, rgb, alpha) {
+      var g = ctx.createRadialGradient(x, y, r * 0.08, x, y, r);
+      g.addColorStop(0, "rgba(" + rgb + "," + alpha + ")");
+      g.addColorStop(0.65, "rgba(" + rgb + "," + (alpha * 0.55).toFixed(3) + ")");
+      g.addColorStop(1, "rgba(" + rgb + ",0)");
+      ctx.fillStyle = g;
+      ellipse(x, y, r, r * 0.55);
     }
 
     function ellipse(x, y, rx, ry) {
@@ -642,6 +818,17 @@
 
     return {
       ctx: ctx, width: W, height: H, focal: focal,
+      setSupersample: function (scale) {
+        SS = scale;
+        renderCanvas.width = Math.round(W * SS);
+        renderCanvas.height = Math.round(H * SS);
+        ctx.setTransform(SS, 0, 0, SS, 0, 0);
+      },
+      present: function () {
+        visibleCtx.imageSmoothingEnabled = true;
+        visibleCtx.imageSmoothingQuality = "high";
+        visibleCtx.drawImage(renderCanvas, 0, 0, W, H);
+      },
       project: project,
       polygon: polygon,
       camera: function () { return cam; },

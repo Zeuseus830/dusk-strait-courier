@@ -115,8 +115,27 @@
     }
 
     audio.update(state.plane, state.mode === "flying" && !state.photo);
+    var drawStart = performance.now();
     draw(controls);
+    adaptQuality(performance.now() - drawStart);
     input.endFrame();
+  }
+
+  // Adaptive supersampling: full 1.5x anti-aliasing while the machine
+  // keeps up, stepping down if frames run long so play stays smooth
+  // on weaker hardware. Photo mode always keeps full quality.
+  var qualitySteps = [1.5, 1.25, 1.0], qualityIndex = 0;
+  var frameMsEma = 0, framesSinceAdapt = 0;
+  function adaptQuality(ms) {
+    if (state.photo) return;
+    frameMsEma = frameMsEma === 0 ? ms : frameMsEma * 0.92 + ms * 0.08;
+    if (++framesSinceAdapt < 50) return;
+    framesSinceAdapt = 0;
+    if (frameMsEma > 26 && qualityIndex < qualitySteps.length - 1) {
+      qualityIndex++;
+      renderer.setSupersample(qualitySteps[qualityIndex]);
+      frameMsEma = 0;
+    }
   }
 
   function reactToEvents() {
@@ -176,6 +195,7 @@
     } else if (state.mode === "done") {
       window.DuskHud.endCard(renderer, state);
     }
+    renderer.present();
   }
 
   requestAnimationFrame(frame);

@@ -138,13 +138,34 @@
   // houses with lit windows, and fishing boats with sails on the strait.
   function buildScenery() {
     var rand = seeded(20261219);
-    var trees = [], houses = [], boats = [], i, x, z, h;
-    for (i = 0; i < 900 && trees.length < 340; i++) {
+    var trees = [], houses = [], boats = [], rocks = [], bushes = [], i, x, z, h;
+    for (i = 0; i < 3200 && trees.length < 950; i++) {
       x = (rand() * 2 - 1) * 2900;
       z = (rand() * 2 - 1) * 2900;
       h = terrainHeight(x, z);
-      if (h > 14 && h < 150 && !isOverRunway(x, z, 90)) {
-        trees.push({ x: x, z: z, y: h, size: 13 + rand() * 13, tone: rand() });
+      if (h > 12 && h < 170 && !isOverRunway(x, z, 90)) {
+        trees.push({ x: x, z: z, y: h, size: 11 + rand() * 16, tone: rand() });
+      }
+    }
+    // Boulders on the slopes and shore, bushes in the meadows: the
+    // small stuff that keeps a hillside from reading as bare facets.
+    for (i = 0; i < 1400 && rocks.length < 260; i++) {
+      x = (rand() * 2 - 1) * 2900;
+      z = (rand() * 2 - 1) * 2900;
+      h = terrainHeight(x, z);
+      if (h > 1 && h < 330 && !isOverRunway(x, z, 80)) {
+        rocks.push({
+          x: x, z: z, y: h, size: 5 + rand() * 13,
+          squash: 0.45 + rand() * 0.5, tone: rand()
+        });
+      }
+    }
+    for (i = 0; i < 1600 && bushes.length < 420; i++) {
+      x = (rand() * 2 - 1) * 2800;
+      z = (rand() * 2 - 1) * 2800;
+      h = terrainHeight(x, z);
+      if (h > 8 && h < 120 && !isOverRunway(x, z, 80)) {
+        bushes.push({ x: x, z: z, y: h, size: 4 + rand() * 7, tone: rand() });
       }
     }
     for (i = 0; i < 46; i++) {
@@ -166,7 +187,7 @@
         boats.push({ x: x, z: z, rot: rand() * Math.PI * 2, drift: 0.6 + rand() });
       }
     }
-    return { trees: trees, houses: houses, boats: boats };
+    return { trees: trees, houses: houses, boats: boats, rocks: rocks, bushes: bushes };
   }
 
   global.DuskWorld = {

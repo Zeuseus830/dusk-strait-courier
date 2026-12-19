@@ -53,17 +53,22 @@
 
     // Fuselage as a tapered tube of eight sides, cream over a red belly.
     var sections = [
-      { z: 8.2, r: 0.55 }, { z: 6.4, r: 1.25 }, { z: 3.2, r: 1.65 },
-      { z: -0.5, r: 1.6 }, { z: -4.5, r: 1.15 }, { z: -8.4, r: 0.5 }
+      { z: 8.2, r: 0.55 }, { z: 7.2, r: 1.0 }, { z: 6.4, r: 1.25 },
+      { z: 4.6, r: 1.5 }, { z: 3.2, r: 1.65 }, { z: 1.2, r: 1.68 },
+      { z: -0.5, r: 1.6 }, { z: -2.6, r: 1.38 }, { z: -4.5, r: 1.15 },
+      { z: -6.4, r: 0.85 }, { z: -8.4, r: 0.5 }
     ];
-    var SIDES = 8;
+    var SIDES = 12;
     for (var s = 0; s < sections.length - 1; s++) {
       for (var i = 0; i < SIDES; i++) {
         var a0 = (i / SIDES) * Math.PI * 2, a1 = ((i + 1) / SIDES) * Math.PI * 2;
         var s0 = sections[s], s1 = sections[s + 1];
         var shade = 0.62 + 0.38 * Math.max(0, Math.cos(a0 - 0.7));
-        var belly = Math.sin(a0) < -0.25;
-        var base = belly ? [178, 52, 48] : [246, 232, 205];
+        var belly = Math.sin(a0) < -0.45;
+        var cheatline = Math.abs(Math.sin(a0) + 0.18) < 0.16 &&
+          Math.cos(a0) !== 0;
+        var base = belly ? [178, 52, 48]
+          : cheatline ? [196, 63, 56] : [246, 232, 205];
         var color = "rgb(" + Math.round(base[0] * shade) + "," +
           Math.round(base[1] * shade) + "," + Math.round(base[2] * shade) + ")";
         quad(
@@ -83,6 +88,17 @@
     quad(at(1.05, 1.15, 4.6), at(1.2, 1.0, 1.2),
          at(0.85, 1.7, 0.2), at(0.8, 1.95, 1.6), "#24505f");
 
+    // Canopy frame bars and cabin windows down both flanks.
+    quad(at(-0.09, 1.92, 4.55), at(0.09, 1.92, 4.55),
+         at(0.09, 2.02, 1.65), at(-0.09, 2.02, 1.65), "#8a4a44");
+    [-1, 1].forEach(function (side) {
+      [0.4, -1.4, -3.1].forEach(function (wz) {
+        quad(at(side * 1.52, 0.78, wz + 0.55), at(side * 1.52, 0.78, wz - 0.55),
+             at(side * 1.38, 0.18, wz - 0.55), at(side * 1.38, 0.18, wz + 0.55),
+             "#2b5a6e");
+      });
+    });
+
     // High wing with red tips, tailplane and fin.
     wingBox(at, quad, -11.5, 11.5, 1.55, 0.4, 3.1, "#f2e3c4", "#c33f38");
     wingBox(at, quad, -4.4, 4.4, 0.55, -9.0, -7.2, "#f2e3c4", "#c33f38");
@@ -96,6 +112,22 @@
     });
     polys.forEach(function (poly) { renderer.polygon(poly.pts, poly.color); });
 
+    // Wing panel seams and aileron hinge lines.
+    [-8.6, -5.8, 5.8, 8.6].forEach(function (px) {
+      line(renderer, at(px, 1.58, 3.05), at(px, 1.58, 0.45),
+           "rgba(150,116,88,0.75)", 1.2);
+    });
+    line(renderer, at(-11.2, 1.58, 1.05), at(-2.2, 1.58, 1.05),
+         "rgba(150,116,88,0.8)", 1.2);
+    line(renderer, at(2.2, 1.58, 1.05), at(11.2, 1.58, 1.05),
+         "rgba(150,116,88,0.8)", 1.2);
+    // Fuselage panel rings.
+    [5.6, 2.4, -1.8, -5.4].forEach(function (pz) {
+      line(renderer, at(-1.45, 0.55, pz), at(0, 1.72, pz),
+           "rgba(170,140,108,0.55)", 1);
+      line(renderer, at(0, 1.72, pz), at(1.45, 0.55, pz),
+           "rgba(170,140,108,0.55)", 1);
+    });
     line(renderer, at(-1.2, -0.9, 2.2), at(-6.5, 1.45, 2.0), "rgba(90,60,50,0.9)", 2);
     line(renderer, at(1.2, -0.9, 2.2), at(6.5, 1.45, 2.0), "rgba(90,60,50,0.9)", 2);
 

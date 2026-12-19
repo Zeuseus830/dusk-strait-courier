@@ -15,7 +15,18 @@
     { x: 1450,  z: -1050, height: 225, spread: 640,  name: "Lantern Rock" },
     { x: -1250, z: 1150,  height: 165, spread: 680,  name: "Palm Cay" },
     { x: 1350,  z: 1250,  height: 310, spread: 760,  name: "Old Volcano" },
-    { x: 250,   z: -2100, height: 120, spread: 560,  name: "North Shoal" },
+    { x: 250,   z: -2100, height: 365, spread: 690,  name: "Northwall" },
+    // Northwall Range: layered peaks across the strait beyond the canyon
+    // mouth, so the view through Harbour Gate is mountains, not a flat
+    // patchwork plain. Shoulders flank the ring 1 -> ring 2 corridor;
+    // none of them sits on a ring-to-ring flight path.
+    { x: 780,   z: -1400, height: 320, spread: 430,  name: "Gate Shoulder East" },
+    { x: -900,  z: -760,  height: 300, spread: 430,  name: "Gate Shoulder West" },
+    { x: 720,   z: -1560, height: 390, spread: 570,  name: "Cinder Peak" },
+    { x: 430,   z: -1820, height: 305, spread: 510,  name: "Northwall Foothill" },
+    { x: -420,  z: -1980, height: 345, spread: 610,  name: "Sable Peak" },
+    { x: -1180, z: -1820, height: 365, spread: 600,  name: "Twin Peak Sister" },
+    { x: 1300,  z: -1920, height: 350, spread: 630,  name: "Lantern Sister" },
     { x: -300,  z: 2150,  height: 135, spread: 600,  name: "South Shoal" },
     { x: 2300,  z: 150,   height: 95,  spread: 460,  name: "East Sandbar" },
     { x: -2350, z: -150,  height: 105, spread: 500,  name: "West Sandbar" }
@@ -76,14 +87,16 @@
   // island underneath (0 = plain island, 1 = full canyon).
   function canyonProfile(x, z) {
     // Corridor runs from just north of the runway shelf to past ring 1.
-    var along = smoothstep(-180, -420, z) * smoothstep(-1420, -1180, z);
+    // Walls fade just past Harbour Gate so the gorge opens onto the
+    // Northwall foothills and the turn toward Twin Peak Pass is clear.
+    var along = smoothstep(-180, -420, z) * smoothstep(-1260, -1060, z);
     if (along <= 0) return null;
     var dx = Math.abs(x - canyonCentreX(z));
     var floor = 16 + Math.sin(z * 0.01) * 3;
     var wall = floor + 395 * Math.pow(smoothstep(135, 410, dx), 1.35);
     // Rocky ribs along the walls so the faces are not smooth ramps.
     wall += Math.sin(z * 0.021 + dx * 0.008) * 16 * smoothstep(180, 380, dx);
-    var weight = along * (1 - smoothstep(470, 820, dx));
+    var weight = along * (1 - smoothstep(430, 640, dx));
     return weight > 0.01 ? { height: wall, weight: weight } : null;
   }
 

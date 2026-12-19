@@ -146,8 +146,8 @@
     }
 
     function fogMix(color, depth) {
-      var t = Math.min(1, Math.max(0, (depth - 900) / 3600));
-      return mixColor(color, [242, 150, 105], t * 0.72);
+      var t = Math.min(1, Math.max(0, (depth - 750) / 3100));
+      return mixColor(color, [242, 150, 105], t * 0.78);
     }
 
     function terrainColor(h, slope, shade) {

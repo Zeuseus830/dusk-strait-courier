@@ -152,12 +152,18 @@
 
     function terrainColor(h, slope, shade) {
       var base;
-      if (h < 2.2) base = [232, 176, 125];          // wet sand
-      else if (h < 46) base = [96, 142, 78];     // meadow
-      else if (h < 95) base = [62, 106, 70];      // pine forest
-      else if (h < 150) base = [116, 98, 104];    // dusk rock
-      else base = [203, 178, 190];                // rose-lit summit
-      if (slope > 0.55 && h > 30) base = mixColor(base, [128, 106, 110], 0.6);
+      if (h < 2.2) base = [246, 196, 128];        // bright wet sand
+      else if (h < 46) base = [74, 158, 74];      // bold meadow green
+      else if (h < 95) base = [34, 112, 66];      // deep pine forest
+      else if (h < 150) base = [150, 92, 70];     // terracotta cliff band
+      else if (h < 210) base = [196, 128, 88];    // sun-baked ochre crag
+      else base = [238, 205, 190];                // rose-lit summit
+      // Steep faces read as layered canyon strata, alternating warm bands
+      // by height so a cliff face never melts into the meadow above it.
+      if (slope > 0.42 && h > 24) {
+        var band = Math.floor(h / 26) % 2 === 0;
+        base = mixColor(base, band ? [172, 96, 64] : [120, 70, 58], 0.72);
+      }
       var lit = 0.55 + shade * 0.62;
       return [
         Math.min(255, base[0] * lit * 1.12),
@@ -221,7 +227,9 @@
       cells.sort(function (a, b) { return b.depth - a.depth; });
       cells.forEach(function (cell) {
         var near = Math.max(0, 1 - cell.dist / 5200);
-        var base = mixColor([58, 74, 128], [38, 52, 96], near);
+        // Deep teal strait: the cool water is the contrast foil for the
+        // warm cliffs, and the channel between islands guides the eye.
+        var base = mixColor([24, 96, 128], [16, 64, 104], near);
         // Sun glitter path toward the NW.
         var toCell = normalize({ x: cell.x - cam.pos.x, y: 0, z: cell.z - cam.pos.z });
         var glitter = Math.max(0, dot(toCell, normalize({ x: SUN_DIR.x, y: 0, z: SUN_DIR.z })));
@@ -269,6 +277,37 @@
           { x: q.x, y: q.h01, z: q.z + STEP }
         ], css(color));
       });
+    }
+
+    // A bright river winds down Harbour Isle to the north shore: a cool
+    // ribbon through the warm fields that pulls the eye toward the first
+    // ring and gives low flying a line to follow.
+    function drawRiver() {
+      var path = [];
+      for (var i = 0; i <= 26; i++) {
+        var t = i / 26;
+        var z = 620 - t * 1580;
+        var x = -330 + Math.sin(t * 5.4) * 190 + t * 260;
+        path.push({ x: x, z: z });
+      }
+      for (var pass = 0; pass < 2; pass++) {
+        var halfWidth = pass === 0 ? 30 : 19;
+        for (var j = 0; j < path.length - 1; j++) {
+          var a = path[j], b = path[j + 1];
+          var dx = b.x - a.x, dz = b.z - a.z;
+          var len = Math.hypot(dx, dz) || 1;
+          var nx = -dz / len * halfWidth, nz = dx / len * halfWidth;
+          function bank(p, sign) {
+            return {
+              x: p.x + nx * sign,
+              y: Math.max(1.2, world.terrainHeight(p.x, p.z)) + 1.1,
+              z: p.z + nz * sign
+            };
+          }
+          polygon([bank(a, 1), bank(b, 1), bank(b, -1), bank(a, -1)],
+            pass === 0 ? "rgba(246,196,128,0.85)" : "rgba(52,178,214,0.92)");
+        }
+      }
     }
 
     function drawRunway() {
@@ -350,31 +389,70 @@
         var centre = project(ring);
         if (!centre) return;
         if (state === "next") {
-          polygon(pts, "rgba(255,190,80,0.10)");
+          // A translucent cyan disc plus a light pillar to the sky, so the
+          // target is unmissable even across the strait or in a thumbnail.
+          polygon(pts, "rgba(64,224,255,0.13)");
+          var pillarTop = project({ x: ring.x, y: ring.y + 520, z: ring.z });
+          var pillarBase = project({ x: ring.x, y: Math.max(0, ring.y - ring.radius), z: ring.z });
+          if (pillarTop && pillarBase) {
+            var pillarGrad = ctx.createLinearGradient(pillarBase.x, pillarBase.y, pillarTop.x, pillarTop.y);
+            pillarGrad.addColorStop(0, "rgba(64,224,255,0.34)");
+            pillarGrad.addColorStop(1, "rgba(64,224,255,0)");
+            ctx.strokeStyle = pillarGrad;
+            ctx.lineWidth = Math.max(3, 2600 / Math.max(60, centre.depth));
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(pillarBase.x, pillarBase.y);
+            ctx.lineTo(pillarTop.x, pillarTop.y);
+            ctx.stroke();
+          }
         }
-        ctx.beginPath();
-        var started = false;
-        pts.forEach(function (p) {
-          var s = project(p);
-          if (!s) return;
-          if (!started) { ctx.moveTo(s.x, s.y); started = true; }
-          else ctx.lineTo(s.x, s.y);
+        // The hoop itself, stroked twice for the next ring: a fat glowing
+        // cyan outer ring and a thin white-hot inner ring inside it.
+        var pulse = 0.82 + 0.18 * Math.sin(time * 3.2);
+        var hoopPasses = state === "next"
+          ? [{ scale: 1, width: Math.max(5, 900 / Math.max(40, centre.depth)) * pulse,
+               style: "rgba(48,216,255,0.98)", blur: 26 },
+             { scale: 0.86, width: Math.max(2, 300 / Math.max(40, centre.depth)),
+               style: "rgba(240,253,255,0.95)", blur: 10 }]
+          : [{ scale: 1, width: Math.max(1.6, 220 / Math.max(40, centre.depth)),
+               style: state === "done" ? "rgba(110,230,160,0.5)" : "rgba(255,196,96,0.55)",
+               blur: 6 }];
+        hoopPasses.forEach(function (pass) {
+          ctx.beginPath();
+          var started = false;
+          pts.forEach(function (p) {
+            var scaled = {
+              x: ring.x + (p.x - ring.x) * pass.scale,
+              y: ring.y + (p.y - ring.y) * pass.scale,
+              z: ring.z + (p.z - ring.z) * pass.scale
+            };
+            var s = project(scaled);
+            if (!s) return;
+            if (!started) { ctx.moveTo(s.x, s.y); started = true; }
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.lineWidth = pass.width;
+          ctx.strokeStyle = pass.style;
+          ctx.shadowColor = pass.style;
+          ctx.shadowBlur = pass.blur;
+          ctx.stroke();
+          ctx.shadowBlur = 0;
         });
-        var pulse = 0.75 + 0.25 * Math.sin(time * 3.2);
-        ctx.lineWidth = state === "next"
-          ? Math.max(3, 340 / Math.max(40, centre.depth)) * pulse + 2
-          : Math.max(1.6, 190 / Math.max(40, centre.depth));
-        ctx.strokeStyle = state === "next" ? "rgba(255,196,64,0.98)"
-          : state === "done" ? "rgba(110,230,160,0.55)"
-          : "rgba(94,220,220,0.6)";
-        ctx.shadowColor = ctx.strokeStyle;
-        ctx.shadowBlur = state === "next" ? 18 : 6;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-        // Small lamps around the hoop so it reads at a glance.
+        // Lamps around the hoop and a chevron at its heart pointing the
+        // way through, so the ring reads at a glance.
         if (state === "next") {
-          var lamps = pts.filter(function (_, i) { return i % 5 === 0; });
-          glowDots(lamps, "#ffe9a8", 3);
+          var lamps = pts.filter(function (_, i) { return i % 4 === 0; });
+          glowDots(lamps, "#bffbff", 3.4);
+          var chev = Math.max(7, 5200 / Math.max(60, centre.depth));
+          ctx.strokeStyle = "rgba(240,253,255,0.92)";
+          ctx.lineWidth = Math.max(2, chev * 0.22);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(centre.x - chev, centre.y - chev * 0.7);
+          ctx.lineTo(centre.x, centre.y + chev * 0.35);
+          ctx.lineTo(centre.x + chev, centre.y - chev * 0.7);
+          ctx.stroke();
         }
       });
     }
@@ -572,6 +650,7 @@
         drawSky();
         drawSea();
         drawTerrain();
+        drawRiver();
         drawRunway();
         drawScenery();
         drawLighthouse();

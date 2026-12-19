@@ -11,10 +11,10 @@
   // Island peaks: x, z in metres (x east, z south), height and spread.
   var ISLANDS = [
     { x: 0,     z: 0,     height: 150, spread: 980,  name: "Harbour Isle" },
-    { x: -1500, z: -1250, height: 215, spread: 760,  name: "Twin Peak" },
-    { x: 1450,  z: -1050, height: 180, spread: 700,  name: "Lantern Rock" },
+    { x: -1500, z: -1250, height: 285, spread: 700,  name: "Twin Peak" },
+    { x: 1450,  z: -1050, height: 225, spread: 640,  name: "Lantern Rock" },
     { x: -1250, z: 1150,  height: 165, spread: 680,  name: "Palm Cay" },
-    { x: 1350,  z: 1250,  height: 240, spread: 820,  name: "Old Volcano" },
+    { x: 1350,  z: 1250,  height: 310, spread: 760,  name: "Old Volcano" },
     { x: 250,   z: -2100, height: 120, spread: 560,  name: "North Shoal" },
     { x: -300,  z: 2150,  height: 135, spread: 600,  name: "South Shoal" },
     { x: 2300,  z: 150,   height: 95,  spread: 460,  name: "East Sandbar" },
@@ -32,14 +32,14 @@
   // Courier rings, flown in order. Each faces the pilot who approaches
   // roughly along `headingDeg`, so the hoop reads as a circle on approach.
   var RINGS = [
-    { x: 0,     y: 235, z: -950,  radius: 46, headingDeg: 0,   label: "Harbour Gate" },
-    { x: -820,  y: 300, z: -1500, radius: 44, headingDeg: 305, label: "Twin Peak Pass" },
-    { x: -1650, y: 265, z: -620,  radius: 44, headingDeg: 235, label: "West Channel" },
-    { x: -1080, y: 215, z: 520,   radius: 42, headingDeg: 150, label: "Palm Cay Bend" },
-    { x: 60,    y: 320, z: 1180,  radius: 46, headingDeg: 95,  label: "South Climb" },
-    { x: 1180,  y: 285, z: 760,   radius: 44, headingDeg: 55,  label: "Volcano Shoulder" },
-    { x: 1420,  y: 240, z: -420,  radius: 44, headingDeg: 345, label: "Lantern Drop" },
-    { x: 620,   y: 210, z: -980,  radius: 48, headingDeg: 300, label: "Home Turn" }
+    { x: 0,     y: 235, z: -950,  radius: 72, headingDeg: 0,   label: "Harbour Gate" },
+    { x: -820,  y: 300, z: -1500, radius: 66, headingDeg: 305, label: "Twin Peak Pass" },
+    { x: -1650, y: 265, z: -620,  radius: 66, headingDeg: 235, label: "West Channel" },
+    { x: -1080, y: 215, z: 520,   radius: 66, headingDeg: 150, label: "Palm Cay Bend" },
+    { x: 60,    y: 320, z: 1180,  radius: 70, headingDeg: 95,  label: "South Climb" },
+    { x: 1180,  y: 285, z: 760,   radius: 66, headingDeg: 55,  label: "Volcano Shoulder" },
+    { x: 1420,  y: 240, z: -420,  radius: 66, headingDeg: 345, label: "Lantern Drop" },
+    { x: 620,   y: 210, z: -980,  radius: 66, headingDeg: 300, label: "Home Turn" }
   ];
 
   var LIGHTHOUSE = { x: 1180, z: -880 };

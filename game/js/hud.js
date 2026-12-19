@@ -156,11 +156,11 @@
     ctx.moveTo(cx, cy + (world.RUNWAY.z - 310) * scale);
     ctx.lineTo(cx, cy + (world.RUNWAY.z + 310) * scale);
     ctx.stroke();
-    // Rings: done green, next gold and pulsing, later teal.
+    // Rings: done green, next glowing cyan and pulsing, later amber.
     world.RINGS.forEach(function (ring, i) {
       var isNext = i === run.ringIndex && run.stage === "rings";
       ctx.fillStyle = i < run.ringIndex ? "#6ee6a0"
-        : isNext ? "#ffd23e" : "rgba(94,220,220,0.8)";
+        : isNext ? "#30d8ff" : "rgba(255,196,96,0.85)";
       ctx.beginPath();
       ctx.arc(cx + ring.x * scale, cy + ring.z * scale,
         isNext ? 6 + Math.sin(state.time * 4) * 1.6 : 4, 0, Math.PI * 2);
@@ -206,9 +206,9 @@
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(Math.PI / 4);
-    ctx.strokeStyle = "#ffd23e";
+    ctx.strokeStyle = "#30d8ff";
     ctx.lineWidth = 3;
-    ctx.shadowColor = "#ffd23e";
+    ctx.shadowColor = "#30d8ff";
     ctx.shadowBlur = 10;
     var size = 13 * pulse;
     ctx.strokeRect(-size, -size, size * 2, size * 2);
@@ -220,7 +220,7 @@
     var label = target.label + " · " + (dist >= 1000
       ? (dist / 1000).toFixed(1) + " km" : Math.round(dist) + " m");
     var tw = ctx.measureText(label).width + 20;
-    ctx.fillStyle = "rgba(255,210,62,0.92)";
+    ctx.fillStyle = "rgba(48,216,255,0.92)";
     roundRect(ctx, x - tw / 2, y + 24, tw, 26, 8);
     ctx.fill();
     ctx.fillStyle = "#241a2e";

@@ -49,8 +49,8 @@
     plane.propAngle = 0.7;
     if (name === "cover") {
       state.camera = "chase";
-      plane.x = 150; plane.y = 242; plane.z = -360;
-      plane.headingDeg = 346; plane.pitchDeg = 3; plane.rollDeg = -16;
+      plane.x = 96; plane.y = 252; plane.z = -505;
+      plane.headingDeg = 351; plane.pitchDeg = 2; plane.rollDeg = -14;
       plane.speed = 55; plane.throttle = 0.78; plane.fuel = 86;
       run.ringIndex = 0; run.elapsed = 38; run.score = 0;
     } else if (name === "cockpit") {
